@@ -8,8 +8,14 @@ left out, so every generated value works on this PC.
 """
 import json
 import re
+import shutil
+import time
 
-from helper import read_hwinfo
+from helper import DIALS_FILE, HERE, read_hwinfo
+
+# The dials in the repo are an example (one PC's hardware). Each PC keeps its own
+# dials.json, which isn't in the repo, so updating PCDials never replaces it.
+EXAMPLE_FILE = HERE / "dials.example.json"
 
 GB = 0.0009765625  # MB -> GB
 CPU = r"^CPU \["
@@ -247,7 +253,7 @@ IGNORE_APPS = ["dwm.exe", "explorer.exe", "chrome.exe", "msedge.exe", "msedgeweb
                "firefox.exe", "Claude.exe", "Code.exe", "HWiNFO64.exe", "Taskmgr.exe", "steam.exe",
                "steamwebhelper.exe", "Discord.exe", "Spotify.exe", "ApplicationFrameHost.exe",
                "SearchHost.exe", "StartMenuExperienceHost.exe", "ShellExperienceHost.exe",
-               "TextInputHost.exe"]
+               "TextInputHost.exe", "WindowsTerminal.exe", "Comfy Desktop.exe"]
 
 
 def fps_dial(f):
@@ -295,6 +301,59 @@ def generate(readings):
         d.setdefault("left", {"label": "", "min": 0, "max": 100})
         d.setdefault("right", {"label": "", "min": 0, "max": 100})
     return dials
+
+
+def format_dials(dials):
+    """dials.json layout: one line per value, so it stays easy to read and edit by hand."""
+    one = lambda v: json.dumps(v, ensure_ascii=False)
+    out = []
+    for dial in dials:
+        lines = []
+        for k, v in dial.items():
+            if k == "rows":
+                rows = ["      [ " + ",\n        ".join(one(s) for s in row) + " ]" for row in v]
+                lines.append('    "rows": [\n' + ",\n".join(rows) + "\n    ]")
+            else:
+                lines.append(f"    {one(k)}: {one(v)}")
+        out.append("  {\n" + ",\n".join(lines) + "\n  }")
+    return "[\n" + ",\n".join(out) + "\n]\n"
+
+
+def ensure_dials():
+    """First run on this PC: create dials.json. Built for this PC's hardware when HWiNFO
+    is already sharing enough; otherwise a copy of the example (Setup then shows a banner
+    offering "Create dials for this PC"). Returns "created", "example" or None."""
+    if DIALS_FILE.exists():
+        return None
+    dials = generate(read_hwinfo())
+    if len(dials) >= 2:
+        DIALS_FILE.write_text(format_dials(dials), encoding="utf-8")
+        return "created"
+    shutil.copyfile(EXAMPLE_FILE, DIALS_FILE)
+    return "example"
+
+
+def sensor_report(readings, missing):
+    """Everything HWiNFO shares, as plain text to paste into a message when asking for help."""
+    lines = [f"PCDials sensor list, {time.strftime('%Y-%m-%d %H:%M')}",
+             f"{len(readings)} readings shared by HWiNFO", ""]
+    if missing:
+        lines.append("Dial values not found:")
+        lines += [f'  {m["dial"]} / {m["where"]}: "{m["label"]}"' + (f' ({m["source"]})' if m["source"] else "")
+                  for m in missing]
+        lines.append("")
+    gaps = [it for it in checklist(readings) if not it["found"]]
+    if gaps:
+        lines.append("Checklist items not found:")
+        lines += [f'  {it["dial"]}: {it["what"]}' for it in gaps]
+        lines.append("")
+    sensor = None
+    for r in readings:
+        if r["sensor"] != sensor:
+            sensor = r["sensor"]
+            lines.append(f"[{sensor}]")
+        lines.append(f'  {r["label"]} = {r["text"]}')
+    return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":

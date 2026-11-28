@@ -1,5 +1,7 @@
 __pycache__/
-# written by the app (dial positions/sizes on this PC)
+# written by the app on each PC: its own dials (from dials.example.json or
+# "Create dials for this PC") and where each dial sits
+dials.json
 positions.json
 pcdials*.log
 pending-hwinfo-ticks.json

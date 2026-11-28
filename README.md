@@ -100,16 +100,34 @@ Open the **Dials** tab and click **Create dials for this PC**. It builds four di
 hardware with sensible warning limits. Check them in the preview on the right, change anything
 you like, then click **Save**.
 
+If the dials don't match your PC, a yellow banner at the top of the Setup tab says so and has
+the same button.
+
 ![Dials editor](docs/screenshots/setup-dials-editor.png)
 
-> The `dials.json` included in this repo is an example for an Intel i9-12900K, RTX 3060 and
-> ASUS PRIME Z790-A. **Create dials for this PC** replaces it with dials for your hardware.
+> Your dials are saved in `dials.json`, which belongs to your PC: it isn't part of the download,
+> so updating PCDials never replaces it. On first run it's created for your hardware (or, if
+> HWiNFO isn't sharing yet, copied from `dials.example.json`, made for an Intel i9-12900K,
+> RTX 3060 and ASUS PRIME Z790-A, until you click **Create dials for this PC**).
 
 ### 6. Start the dials
 
 Back on the **Setup** tab: click **Start** next to *Dials running*, and **Turn on**
 *Start dials when I log in*. The dials appear at the top-left of your main monitor. Drag
 them where you want them; each one remembers its spot.
+
+---
+
+## Updating
+
+Your dials, their positions and your HWiNFO backups are kept when you update.
+
+- **Downloaded the ZIP:** download it again and unzip it over your PCDials folder
+  (choose *Replace* when Windows asks).
+- **Used git:** `git pull`.
+  *Updating from v1.4 or older with git:* rename your `dials.json` to `dials-mine.json` first,
+  run `git pull`, then rename it back to `dials.json`. (Older versions kept `dials.json` in
+  the repo, so git would otherwise refuse or replace it.)
 
 ---
 
@@ -208,6 +226,7 @@ new PC, use **Tick all sensors**. Backups stay on your PC and aren't part of thi
 | A program that isn't a game appears after "FPS ·" | Add it to *Ignore these programs* (Dials tab → FPS) |
 | Dials disappeared | Their monitor may be off. Otherwise tray icon → Restart, or `Start.bat`. Setup → *Move all* brings every dial to the main monitor. |
 | Dials stopped on their own | `pcdials.log` in the PCDials folder records starts, stops and errors. |
+| Still stuck, or unusual hardware | Setup → *Getting help* → **Copy sensor list**, and paste it into a message to whoever is helping you (or a GitHub issue). It lists every sensor name and value HWiNFO shares, which shows what the dials need to look for. |
 
 <details>
 <summary>Command-line tools</summary>
@@ -235,10 +254,10 @@ python helper.py --server             serve the data only; preview at http://127
 | `setup.py`, `setup.html` | The PCDials Setup window |
 | `helper.py` | The dials app: reads HWiNFO, one window per dial, tray icon |
 | `dial.html` | How a dial is drawn (shared by all dials) |
-| `dials.json` | Which values each dial shows, ranges, warning limits |
+| `dials.example.json` | Example dials (Intel i9-12900K, RTX 3060, PRIME Z790-A) |
 | `autodials.py` | Builds dials for any PC's hardware |
 | `tools.py` | HWiNFO setup, backups and checks |
-| `positions.json`, `pcdials.log`, `hwinfo-backups\` | Created on your PC (where dials sit, log, backups); not in the repo |
+| `dials.json`, `positions.json`, `pcdials.log`, `hwinfo-backups\` | Created on your PC (your dials: values, ranges, warning limits; where they sit; log; backups); not in the repo |
 
 **License:** [MIT](LICENSE). HWiNFO64 and pywebview are separate projects with their own licenses.
 

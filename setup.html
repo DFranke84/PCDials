@@ -122,6 +122,12 @@
       HWiNFO → Sensors → Settings (gear) → <b>HWiNFO Gadget</b> tab → find it in the list →
       tick <b>Report value in Gadget</b>. Then use <b>Create dials for this PC</b> on the Dials tab.</p>
     <div class="checklist" id="checklist"></div>
+    <h2>Getting help</h2>
+    <p class="missing">If a dial stays empty or shows the wrong thing, this copies everything HWiNFO shares
+      on this PC (sensor names and current values, nothing personal) so you can paste it into a message.</p>
+    <div class="actions" style="justify-content:flex-start">
+      <button class="btn" id="copy-sensors">Copy sensor list</button>
+    </div>
   </section>
 
   <section id="tab-dials" hidden>
@@ -169,7 +175,7 @@ function toast(res) {
 }
 async function act(name, body) {
   toast({ ok: true, message: "Working…" });
-  const res = await api("/api/" + name, body);
+  const res = await api("/api/" + name, body ?? {});  // actions are always POSTs
   toast(res);
   refreshStatus();
   return res;
@@ -270,6 +276,7 @@ async function refreshStatus() {
         h("span", {}, it.what),
         h("small", {}, it.found ? it.now : "tick one of: " + it.lookFor.join(" / ")))))));
 }
+$("#copy-sensors").onclick = () => act("copy_sensors");
 $("#backup-save").onclick = async () => {
   await act("backup_hwinfo", { name: $("#backup-name").value });
   $("#backup-name").value = "";

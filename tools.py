@@ -69,6 +69,8 @@ def check():
         print("  - Sensors > Settings > HWiNFO Gadget tab > tick 'Enable reporting to Gadget'.")
         return 1
 
+    from autodials import ensure_dials
+    ensure_dials()
     missing = missing_values(readings, json.loads(DIALS_FILE.read_text(encoding="utf-8")))
     for m in missing:
         src = f' (source "{m["source"]}")' if m["source"] else ""

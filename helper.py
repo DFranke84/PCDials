@@ -22,7 +22,7 @@ from pathlib import Path
 
 PORT = 8765
 HERE = Path(__file__).parent
-DIALS_FILE = HERE / "dials.json"
+DIALS_FILE = HERE / "dials.json"  # this PC's dials (created on first run, not in the repo)
 POSITIONS_FILE = HERE / "positions.json"  # written by the app: where each dial sits
 HWINFO_KEY = r"Software\HWiNFO64\VSB"
 DIALS_APP = None  # the running dial windows (set in run_windows)
@@ -357,7 +357,11 @@ def watch_dials_file(api, count):
 
 def run_windows():
     import webview
+    from autodials import ensure_dials
 
+    made = ensure_dials()  # first run on this PC: create dials.json
+    if made:
+        note("Created dials.json:", "for this PC's hardware" if made == "created" else "from the example")
     dials = load_json(DIALS_FILE, [])
     global DIALS_APP
     api = DIALS_APP = Api(dials)

@@ -3,7 +3,7 @@
     "title": "FPS",
     "size": 300,
     "showApp": true,
-    "ignoreApps": ["dwm.exe", "explorer.exe", "chrome.exe", "msedge.exe", "msedgewebview2.exe", "firefox.exe", "Claude.exe", "Code.exe", "HWiNFO64.exe", "Taskmgr.exe", "steam.exe", "steamwebhelper.exe", "Discord.exe", "Spotify.exe", "ApplicationFrameHost.exe", "SearchHost.exe", "StartMenuExperienceHost.exe", "ShellExperienceHost.exe", "TextInputHost.exe"],
+    "ignoreApps": ["dwm.exe", "explorer.exe", "chrome.exe", "msedge.exe", "msedgewebview2.exe", "firefox.exe", "Claude.exe", "Code.exe", "HWiNFO64.exe", "Taskmgr.exe", "steam.exe", "steamwebhelper.exe", "Discord.exe", "Spotify.exe", "ApplicationFrameHost.exe", "SearchHost.exe", "StartMenuExperienceHost.exe", "ShellExperienceHost.exe", "TextInputHost.exe", "WindowsTerminal.exe", "Comfy Desktop.exe"],
     "left": {"label": "Framerate Presented (avg)", "unit": " FPS", "min": 0, "max": 144, "decimals": 0, "invert": true},
     "right": {"label": "Frame Time Presented (avg)", "unit": "ms", "min": 0, "max": 50},
     "rows": [

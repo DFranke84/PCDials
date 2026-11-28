@@ -16,6 +16,7 @@ from pathlib import Path
 
 import autodials
 import tools
+from autodials import format_dials
 from helper import (DIALS_FILE, HERE, POSITIONS_FILE, PORT as DIALS_PORT, Handler, Server,
                     load_json, monitor_connected, read_hwinfo)
 
@@ -68,6 +69,7 @@ def status():
     except ImportError:
         pywebview = False
     hwinfo = tools.hwinfo_running()
+    autodials.ensure_dials()  # first run on this PC (or dials.json deleted)
     # automatic ticking, step 2: HWiNFO has exited, so apply the sensors noted in step 1
     applied = captured(tools.apply_pending) if tools.PENDING.exists() and not hwinfo else None
     readings = read_hwinfo()
@@ -88,22 +90,6 @@ def status():
         "missing": tools.missing_values(readings, json.loads(DIALS_FILE.read_text(encoding="utf-8")))
                    if readings else [],
     }
-
-
-def format_dials(dials):
-    """dials.json layout: one line per value, so it stays easy to read and edit by hand."""
-    one = lambda v: json.dumps(v, ensure_ascii=False)
-    out = []
-    for dial in dials:
-        lines = []
-        for k, v in dial.items():
-            if k == "rows":
-                rows = ["      [ " + ",\n        ".join(one(s) for s in row) + " ]" for row in v]
-                lines.append('    "rows": [\n' + ",\n".join(rows) + "\n    ]")
-            else:
-                lines.append(f"    {one(k)}: {one(v)}")
-        out.append("  {\n" + ",\n".join(lines) + "\n  }")
-    return "[\n" + ",\n".join(out) + "\n]\n"
 
 
 # ---------------------------------------------------------------- actions
@@ -170,6 +156,7 @@ def install_deps():
 def move_to_main(all_dials=False):
     """Put dials on the main monitor: only those whose monitor is gone, or all of them.
     The dials are closed while positions.json is changed, then started again."""
+    autodials.ensure_dials()
     positions = load_json(POSITIONS_FILE, {})
     moved, x = [], 40
     for dial in json.loads(DIALS_FILE.read_text(encoding="utf-8")):
@@ -191,6 +178,39 @@ def move_to_main(all_dials=False):
     return {"ok": True, "message": "Moved to the main monitor: " + ", ".join(moved)}
 
 
+def to_clipboard(text):
+    """Put text on the Windows clipboard (Unicode, so °C and µs come through)."""
+    from ctypes import wintypes
+    k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+    k32.GlobalAlloc.restype = k32.GlobalLock.restype = wintypes.HANDLE
+    k32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    k32.GlobalLock.argtypes = k32.GlobalUnlock.argtypes = [wintypes.HANDLE]
+    u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    data = ctypes.create_unicode_buffer(text)
+    mem = k32.GlobalAlloc(0x0002, ctypes.sizeof(data))  # GMEM_MOVEABLE; the clipboard owns it after
+    ctypes.memmove(k32.GlobalLock(mem), data, ctypes.sizeof(data))
+    k32.GlobalUnlock(mem)
+    if not u32.OpenClipboard(None):
+        raise OSError("The clipboard is busy; try again.")
+    try:
+        u32.EmptyClipboard()
+        u32.SetClipboardData(13, mem)  # CF_UNICODETEXT
+    finally:
+        u32.CloseClipboard()
+
+
+def copy_sensors():
+    """Copy everything HWiNFO shares to the clipboard, to paste into a message for help."""
+    readings = read_hwinfo()
+    if not readings:
+        return {"ok": False, "message": "HWiNFO isn't sharing anything yet, so there's nothing to copy."}
+    autodials.ensure_dials()
+    missing = tools.missing_values(readings, json.loads(DIALS_FILE.read_text(encoding="utf-8")))
+    text = autodials.sensor_report(readings, missing)
+    to_clipboard(text)
+    return {"ok": True, "message": f"Copied {len(readings)} readings. Paste them (Ctrl+V) into a message or email."}
+
+
 def save_dials(dials):
     global draft
     DIALS_FILE.write_text(format_dials(dials), encoding="utf-8")
@@ -205,6 +225,7 @@ ACTIONS = {
     "install_hwinfo": install_hwinfo, "start_hwinfo": start_hwinfo,
     "default_hwinfo": lambda: captured(tools.apply_default_hwinfo),
     "auto_tick": lambda: captured(tools.auto_tick),
+    "copy_sensors": copy_sensors,
 }
 
 
@@ -265,6 +286,7 @@ class SetupServer(Server):
 
 
 if __name__ == "__main__":
+    autodials.ensure_dials()  # first run on this PC: create dials.json
     try:
         server = SetupServer(("127.0.0.1", PORT), SetupHandler)
     except OSError:
