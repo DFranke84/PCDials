@@ -24,6 +24,10 @@
   #msg.bad { border-color: var(--bad); }
 
   /* Setup tab */
+  .banner { display: flex; gap: 16px; align-items: center; justify-content: space-between; max-width: 820px;
+            margin-bottom: 14px; padding: 12px 16px; border-radius: 10px; line-height: 1.4;
+            background: #3a3220; border: 1px solid var(--warn); }
+  .banner[hidden] { display: none; }
   .status { display: grid; grid-template-columns: 22px minmax(180px, 1fr) minmax(0, auto); gap: 10px 12px; align-items: center;
             max-width: 820px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
   .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--bad); }
@@ -96,6 +100,12 @@
 
 <main>
   <section id="tab-setup">
+    <div class="banner" id="mismatch" hidden>
+      <div><b>These dials don't match this PC.</b>
+        <span id="mismatch-detail"></span> They were probably made for different hardware
+        (for example the example dials that come with PCDials).</div>
+      <button class="btn primary" id="mismatch-fix">Create dials for this PC</button>
+    </div>
     <div class="status" id="status">Checking…</div>
     <h2>HWiNFO settings backups</h2>
     <p class="missing">Saves HWiNFO's settings (shared sensors, names, options) with today's date and your
@@ -141,7 +151,8 @@
 const $ = (sel, root = document) => root.querySelector(sel);
 const h = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
-  for (const k of kids.flat()) if (k != null && k !== false && k !== "") e.append(k);
+  // skip "nothing" results of `condition && element` (null, false, "", 0)
+  for (const k of kids.flat()) if (k != null && k !== false && k !== "" && k !== 0) e.append(k);
   return e;
 };
 const api = async (path, body) => {
@@ -235,6 +246,13 @@ async function refreshStatus() {
                 act("delete_backup", { folder: b.folder });
             })))))
       : h("p", { className: "missing" }, "No backups yet."));
+
+  // Several values missing usually means the dials were made on another PC.
+  // (One missing value is more often a single sensor that isn't ticked.)
+  const wrongPc = s.sharing > 0 && s.missing.length >= 2;
+  $("#mismatch").hidden = !wrongPc;
+  if (wrongPc) $("#mismatch-detail").textContent =
+    `${s.missing.length} of their values aren't reported by this PC's HWiNFO (listed below).`;
 
   $("#missing").replaceChildren(s.missing.length
     ? h("ul", {}, s.missing.map(m => h("li", {},
@@ -435,6 +453,11 @@ $("#add-dial").onclick = () => {
   dials.push({ title: "New dial", size: 330,
                left: { label: "", min: 0, max: 100 }, right: { label: "", min: 0, max: 100 }, rows: [] });
   current = dials.length - 1; renderList(); renderForm(); changed();
+};
+// banner button: go to the Dials tab and create dials (asks first, nothing saved until Save)
+$("#mismatch-fix").onclick = () => {
+  document.querySelector('[data-tab="dials"]').click();
+  $("#generate").click();
 };
 $("#generate").onclick = async () => {
   if (!confirm("Replace all dials in the editor with dials made for this PC's hardware?\n\n" +
