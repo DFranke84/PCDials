@@ -12,7 +12,10 @@ import re
 from helper import read_hwinfo
 
 GB = 0.0009765625  # MB -> GB
-CPU, GPU = r"^CPU \[", r"^GPU \["
+CPU = r"^CPU \["
+# Older HWiNFO names graphics cards "GPU [#0]: ...", newer ones "dGPU [#0]: ..." (dedicated)
+# and "iGPU [#0]: ..." (built into the CPU).
+GPU = r"^[di]?GPU \["
 
 # The readings the dials look for: key -> (dial, what it is, HWiNFO label patterns in
 # order of preference, find options). Used to build dials and the "what to tick" checklist.
@@ -149,17 +152,21 @@ def cpu_dial(f):
 
 
 def gpu_dial(f):
-    load = f.get("gpu_load")
+    # With two graphics (a card plus graphics built into the CPU), use the dedicated card:
+    # "dGPU" first, then plain "GPU", "iGPU" last.
+    rank = lambda r: 0 if r["sensor"].startswith("dGPU") else 2 if r["sensor"].startswith("iGPU") else 1
+    load = f.get("gpu_load", pick=lambda hits: min(hits, key=rank))
     if not load:
         return None
     vendor_amd = "AMD" in load["sensor"] or "Radeon" in load["sensor"]
-    temp = f.get("gpu_temp")
-    hot = f.get("gpu_hot")
-    used = f.get("vram_used")
-    free = f.get("vram_free")
-    memctl = f.get("gpu_mem")
-    power = f.get("gpu_power")
-    fan = f.get("gpu_fan")
+    same = "^" + re.escape(load["sensor"]) + "$"  # every other reading from that same card
+    temp = f.get("gpu_temp", sensor=same)
+    hot = f.get("gpu_hot", sensor=same)
+    used = f.get("vram_used", sensor=same)
+    free = f.get("vram_free", sensor=same)
+    memctl = f.get("gpu_mem", sensor=same)
+    power = f.get("gpu_power", sensor=same)
+    fan = f.get("gpu_fan", sensor=same)
 
     big = None
     if used:
