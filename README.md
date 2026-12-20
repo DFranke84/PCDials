@@ -222,6 +222,7 @@ new PC, use **Tick all sensors**. Backups stay on your PC and aren't part of thi
 | Problem | Fix |
 |---|---|
 | Dials show `--` | HWiNFO isn't running, or isn't sharing that reading. Setup → *Sensor checklist* shows what's missing. |
+| HWiNFO crashed | The dials show `--` and start HWiNFO again after about 30 seconds, without a permission prompt. This needs HWiNFO's own *Auto Start* setting to be on. If you exit HWiNFO yourself it's left alone, and after 3 starts within an hour the dials stop trying. `pcdials.log` records each one. |
 | FPS dial shows `--` | Normal with no game running. If a game shows `--`: in HWiNFO make sure PresentMon (FPS) monitoring is on. |
 | A program that isn't a game appears after "FPS ·" | Add it to *Ignore these programs* (Dials tab → FPS) |
 | Dials disappeared | Their monitor may be off. Otherwise tray icon → Restart, or `Start.bat`. Setup → *Move all* brings every dial to the main monitor. |

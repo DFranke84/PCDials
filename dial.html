@@ -243,8 +243,10 @@ window.addEventListener("mouseup", () => {
 (async () => {
   dial = (await (await fetch("/dials.json")).json())[i];
   build();
-  tick();
-  setInterval(tick, 1000);
+  // Browsers allow 6 connections per site, so only the first 4 dials keep one open;
+  // any others ask for the readings every second instead.
+  if (i < 4) new EventSource("/events").onmessage = e => update(JSON.parse(e.data));
+  else { tick(); setInterval(tick, 1000); }
 })();
 </script>
 </body>

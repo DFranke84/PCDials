@@ -97,22 +97,33 @@ class PROCESSENTRY32W(ctypes.Structure):
                 ("szExeFile", ctypes.c_wchar * 260)]
 
 
-def hwinfo_running():
-    """Ask Windows for the process list directly. (Running "tasklist" instead would
-    flash a console window every time Setup refreshes.)"""
+def hwinfo_pid():
+    """HWiNFO64's process ID, or 0 if it isn't running. Asks Windows for the process list
+    directly. (Running "tasklist" instead would flash a console window every time.)"""
     k = ctypes.windll.kernel32
     k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
     snap = k.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
     entry = PROCESSENTRY32W(dwSize=ctypes.sizeof(PROCESSENTRY32W))
-    found = False
     try:
         ok = k.Process32FirstW(ctypes.c_void_p(snap), ctypes.byref(entry))
-        while ok and not found:
-            found = entry.szExeFile.lower() == "hwinfo64.exe"
+        while ok:
+            if entry.szExeFile.lower() == "hwinfo64.exe":
+                return entry.th32ProcessID
             ok = k.Process32NextW(ctypes.c_void_p(snap), ctypes.byref(entry))
     finally:
         k.CloseHandle(ctypes.c_void_p(snap))
-    return found
+    return 0
+
+
+def hwinfo_running():
+    return hwinfo_pid() != 0
+
+
+def start_hwinfo_task():
+    """Start HWiNFO through the scheduled task it makes for its own Auto Start setting. That
+    runs it with the rights it needs, without a permission prompt. False if there's no task."""
+    return subprocess.run(["schtasks", "/run", "/tn", "HWiNFO"], capture_output=True,
+                          creationflags=HIDDEN).returncode == 0
 
 
 def safe_name(name):

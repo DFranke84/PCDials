@@ -4,6 +4,7 @@ Reads HWiNFO's Gadget values from the registry, serves them on
 http://127.0.0.1:8765 and opens one small see-through window per dial.
 
   /data        live HWiNFO readings as JSON
+  /events      the same, sent every second over one open connection (used by the dials)
   /dials.json  dial settings (edit this to change the dials)
   /dial.html   the dial page (?i=0 for the first dial; add &preview for a dark background)
 
@@ -30,8 +31,18 @@ DIALS_APP = None  # the running dial windows (set in run_windows)
 
 # ---------------------------------------------------------------- HWiNFO data
 
+STALE_AFTER = 60  # seconds without a single value changing: HWiNFO is stuck
+last_change = (None, 0.0)  # HWiNFO's latest values, and when they last changed
+
+
 def read_hwinfo():
-    """Return HWiNFO readings as a list of {sensor, label, value, text}."""
+    """Return HWiNFO readings as a list of {sensor, label, value, text}. Empty when HWiNFO
+    has stopped or is stuck: its last values stay in the registry, so without this check
+    the dials would keep showing old numbers as if they were live."""
+    global last_change
+    from tools import hwinfo_running
+    if not hwinfo_running():
+        return []
     raw = {}
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, HWINFO_KEY) as key:
@@ -44,7 +55,11 @@ def read_hwinfo():
                 raw[name] = data
                 i += 1
     except OSError:
-        return []  # HWiNFO not running or Gadget reporting is off
+        return []  # Gadget reporting is off
+    if raw != last_change[0]:
+        last_change = (raw, time.monotonic())
+    elif time.monotonic() - last_change[1] > STALE_AFTER:
+        return []
 
     readings = []
     n = 0
@@ -74,8 +89,23 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(body)
+        elif self.path == "/events":
+            self.stream()
         else:
             super().do_GET()
+
+    def stream(self):
+        """Send the readings every second over one connection that stays open. (A new request
+        every second, for weeks, slowly adds up in the browser's memory.)"""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        try:
+            while True:
+                self.wfile.write(b"data: " + json.dumps(read_hwinfo()).encode() + b"\n\n")
+                time.sleep(1)
+        except OSError:
+            pass  # the dial was closed or reloaded
 
     def do_POST(self):
         # POST /quit closes the dials (used by the setup app's Stop button)
@@ -237,6 +267,29 @@ def no_background(window):
     form.Invoke(Action(apply))
 
 
+def stop_request_tracking():
+    """Fix for a memory leak. pywebview listens in on every web request a page makes, and
+    while it does, WebView2 keeps a copy of each reply in the page's memory for good. The
+    dials fetch new readings every second, so that grew to about 14 GB in two weeks.
+    PCDials doesn't use this feature, so switch it off as each page is created."""
+    from webview.platforms.edgechromium import CoreWebView2WebResourceContext, EdgeChrome
+    original = EdgeChrome.on_webview_ready
+
+    def on_webview_ready(self, sender, args):
+        original(self, sender, args)
+        if not args.IsSuccess:
+            return
+        try:
+            core = sender.CoreWebView2
+            core.WebResourceResponseReceived -= self.on_web_resource_response
+            core.WebResourceRequested -= self.on_web_resource_request
+            core.RemoveWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All)
+        except Exception as e:  # a newer pywebview may work differently
+            note("Couldn't switch off request tracking; memory use may grow:", repr(e))
+
+    EdgeChrome.on_webview_ready = on_webview_ready
+
+
 def to_desktop_layer(window, size=None):
     """Hide from taskbar/Alt+Tab, never take focus, and sit behind normal windows.
     With size: also set the exact window size (pywebview shrinks frameless windows)."""
@@ -287,6 +340,49 @@ def watch_monitors(api):
                 place(w, api._pos(i), api._hidden)
             except Exception:
                 pass  # window closing
+
+
+def watch_hwinfo():
+    """Start HWiNFO again if it crashes (a graphics driver reset can take it down), or if it
+    isn't running when the dials start. Left alone if you exit it yourself: Windows keeps a
+    program's exit code, which is 0 for a normal exit and an error number for a crash."""
+    import tools
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = ctypes.c_void_p
+    pid = handle = None
+    down_since, wait = time.monotonic(), 60  # at login HWiNFO needs a moment to start by itself
+    start = True  # start it once "wait" seconds have passed?
+    starts = []
+    while True:
+        time.sleep(3)
+        now, running = time.monotonic(), tools.hwinfo_pid()
+        if running:
+            if running != pid:
+                if handle:
+                    k32.CloseHandle(ctypes.c_void_p(handle))
+                pid, handle = running, k32.OpenProcess(0x1000, False, running)  # query exit code only
+            down_since = None
+            continue
+        if down_since is None:  # it just stopped
+            code = ctypes.wintypes.DWORD(1)
+            if handle:
+                k32.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code))
+            down_since, wait, start = now, 30, code.value != 0  # 30s: lets the driver recover first
+            note(f"HWiNFO stopped unexpectedly (code 0x{code.value:08X})." if start
+                 else "HWiNFO was closed normally; not starting it again.")
+        if not start or now - down_since < wait or tools.PENDING.exists():
+            continue
+        starts = [t for t in starts if now - t < 3600]
+        if len(starts) >= 3:
+            note("HWiNFO keeps stopping: started it 3 times within an hour, so leaving it off.")
+            start = False
+        elif tools.start_hwinfo_task():
+            note("Started HWiNFO.")
+            starts.append(now)
+            down_since, wait = now, 60  # try again if it doesn't come up
+        else:
+            note("Can't start HWiNFO by itself: turn on Auto Start in HWiNFO's settings.")
+            start = False
 
 
 def tray_icon(api, window):
@@ -388,9 +484,14 @@ def run_windows():
         w.events.shown += on_shown
         api._windows.append(w)
 
+    try:
+        stop_request_tracking()
+    except (ImportError, AttributeError) as e:
+        note("Couldn't switch off request tracking; memory use may grow:", repr(e))
     threading.Thread(target=api._save_loop, daemon=True).start()
     threading.Thread(target=watch_dials_file, args=(api, len(dials)), daemon=True).start()
     threading.Thread(target=watch_monitors, args=(api,), daemon=True).start()
+    threading.Thread(target=watch_hwinfo, daemon=True).start()
     webview.start()
     api._save()
     return api.restart_requested
