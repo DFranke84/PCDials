@@ -224,6 +224,7 @@ new PC, use **Tick all sensors**. Backups stay on your PC and aren't part of thi
 | Dials show `--` | HWiNFO isn't running, or isn't sharing that reading. Setup → *Sensor checklist* shows what's missing. |
 | HWiNFO crashed | The dials show `--` and start HWiNFO again after about 30 seconds, without a permission prompt. This needs HWiNFO's own *Auto Start* setting to be on. If you exit HWiNFO yourself it's left alone, and after 3 starts within an hour the dials stop trying. `pcdials.log` records each one. |
 | FPS dial shows `--` | Normal with no game running. If a game shows `--`: in HWiNFO make sure PresentMon (FPS) monitoring is on. |
+| FPS stops moving in a game | HWiNFO's frame counter sometimes freezes while everything else keeps working. If RivaTuner Statistics Server (comes with MSI Afterburner) is running, the dials switch to its FPS after 10 seconds. Without it they show `--` after a minute; exit HWiNFO from its tray icon and start it again. |
 | A program that isn't a game appears after "FPS ·" | Add it to *Ignore these programs* (Dials tab → FPS) |
 | Dials disappeared | Their monitor may be off. Otherwise tray icon → Restart, or `Start.bat`. Setup → *Move all* brings every dial to the main monitor. |
 | Dials stopped on their own | `pcdials.log` in the PCDials folder records starts, stops and errors. |
@@ -256,6 +257,7 @@ python helper.py --server             serve the data only; preview at http://127
 | `helper.py` | The dials app: reads HWiNFO, one window per dial, tray icon |
 | `dial.html` | How a dial is drawn (shared by all dials) |
 | `dials.example.json` | Example dials (Intel i9-12900K, RTX 3060, PRIME Z790-A) |
+| `rtss.py` | Backup FPS source when HWiNFO's frame counter freezes |
 | `autodials.py` | Builds dials for any PC's hardware |
 | `tools.py` | HWiNFO setup, backups and checks |
 | `dials.json`, `positions.json`, `pcdials.log`, `hwinfo-backups\` | Created on your PC (your dials: values, ranges, warning limits; where they sit; log; backups); not in the repo |

@@ -78,13 +78,19 @@ def read_hwinfo():
     return readings
 
 
+def dial_readings():
+    """What the dials show: HWiNFO's readings, with FPS from RTSS if HWiNFO's has frozen."""
+    from rtss import backup_frames
+    return backup_frames(read_hwinfo())
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(HERE), **kwargs)
 
     def do_GET(self):
         if self.path.split("?")[0] == "/data":
-            body = json.dumps(read_hwinfo()).encode()
+            body = json.dumps(dial_readings()).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -102,7 +108,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         try:
             while True:
-                self.wfile.write(b"data: " + json.dumps(read_hwinfo()).encode() + b"\n\n")
+                self.wfile.write(b"data: " + json.dumps(dial_readings()).encode() + b"\n\n")
                 time.sleep(1)
         except OSError:
             pass  # the dial was closed or reloaded
