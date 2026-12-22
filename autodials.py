@@ -11,7 +11,7 @@ import re
 import shutil
 import time
 
-from helper import DIALS_FILE, HERE, read_hwinfo
+from helper import DIALS_FILE, HERE, read_hwinfo, save_text
 
 # The dials in the repo are an example (one PC's hardware). Each PC keeps its own
 # dials.json, which isn't in the repo, so updating PCDials never replaces it.
@@ -142,6 +142,7 @@ def cpu_dial(f):
     cores = f.get("cpu_cores")
 
     d = {
+        "id": "cpu",
         "title": short_name(load["sensor"], ["Intel", "AMD"]),
         "size": 330,
         "left": f.spec(load, min=0, max=100, decimals=1),
@@ -184,6 +185,7 @@ def gpu_dial(f):
 
     tw, td = (80, 90) if vendor_amd else (75, 83)
     return {
+        "id": "gpu",
         "title": short_name(load["sensor"], ["NVIDIA GeForce", "NVIDIA", "AMD Radeon", "AMD", "Intel"]),
         "size": 330,
         "big": big,
@@ -233,6 +235,7 @@ def board_dial(f):
                      warn=round(total * 0.85, 1), danger=round(total * 0.95, 1))
 
     return {
+        "id": "board",
         "title": short_name(chip, ["ASUS", "MSI", "Gigabyte", "ASRock"]) or "Motherboard",
         "size": 330,
         "big": big,
@@ -264,6 +267,7 @@ def fps_dial(f):
     low1 = f.get("low1")
     low01 = f.get("low01")
     return {
+        "id": "fps",
         "title": "FPS",
         "size": 300,
         "showApp": True,
@@ -319,6 +323,72 @@ def format_dials(dials):
     return "[\n" + ",\n".join(out) + "\n]\n"
 
 
+def problem_with(dials):
+    """What stops these dials from being shown, in plain words, or None if they're fine."""
+    if not isinstance(dials, list) or not dials:
+        return "there are no dials in it"
+    for n, d in enumerate(dials, 1):
+        if not isinstance(d, dict):
+            return f"dial {n} isn't written as {{ ... }}"
+        name = f'dial {n} ("{d.get("title", "")}")'
+        if not isinstance(d.get("title"), str):
+            return f"dial {n} has no title"
+        for key in ("left", "right"):
+            if not isinstance(d.get(key), dict):
+                return f'{name} has no "{key}" arc'
+        rows = d.get("rows", [])
+        if not isinstance(rows, list) or not all(isinstance(r, list) for r in rows):
+            return f'"rows" in {name} is not a list of rows'
+        for _, spec in [(k, d[k]) for k in ("big", "bigExtra", "left", "right") if k in d] + \
+                       [("rows", s) for r in rows for s in r]:
+            if not isinstance(spec, dict) or not isinstance(spec.get("label"), str):
+                return f'a value in {name} has no "label"'
+    return None
+
+
+def read_dials():
+    """(dials, None) from dials.json, or (None, what's wrong with it). Dials without an ID
+    get one."""
+    try:
+        dials = json.loads(DIALS_FILE.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as e:
+        return None, f"mistake at or just before line {e.lineno}: {e.msg}"
+    except (OSError, ValueError) as e:
+        return None, str(e)
+    problem = problem_with(dials)
+    return (None, problem) if problem else (add_ids(dials), None)
+
+
+def add_ids(dials):
+    """Give every dial a fixed "id". Its position and size are saved under that, so they
+    survive a new title. The usual four are always fps, board, cpu and gpu, so they also
+    survive "Create dials for this PC"."""
+    out, used = [], {d["id"] for d in dials if isinstance(d.get("id"), str) and d["id"]}
+    seen = set()
+    for d in dials:
+        key = d.get("id")
+        if not isinstance(key, str) or not key or key in seen:  # none yet, or a copied dial
+            kind = next((dial.lower() for dial, _, labels, _ in NAMES.values()
+                         if any(re.fullmatch(p, d["left"]["label"], re.I) for p in labels)), None)
+            base = kind or re.sub(r"[^a-z0-9]+", "-", d["title"].lower()).strip("-") or "dial"
+            key, n = base, 2
+            while key in used:
+                key, n = f"{base}-{n}", n + 1
+        used.add(key)
+        seen.add(key)
+        out.append({"id": key, **{k: v for k, v in d.items() if k != "id"}})
+    return out
+
+
+def positions_by_id(positions, dials):
+    """Older versions saved positions under each dial's title: move those to its ID."""
+    new = dict(positions)
+    for d in dials:
+        if d["id"] not in new and d["title"] in new:
+            new[d["id"]] = new.pop(d["title"])
+    return new
+
+
 def ensure_dials():
     """First run on this PC: create dials.json. Built for this PC's hardware when HWiNFO
     is already sharing enough; otherwise a copy of the example (Setup then shows a banner
@@ -327,7 +397,7 @@ def ensure_dials():
         return None
     dials = generate(read_hwinfo())
     if len(dials) >= 2:
-        DIALS_FILE.write_text(format_dials(dials), encoding="utf-8")
+        save_text(DIALS_FILE, format_dials(dials))
         return "created"
     shutil.copyfile(EXAMPLE_FILE, DIALS_FILE)
     return "example"

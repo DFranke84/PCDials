@@ -178,6 +178,8 @@ what's saved.
 
 Each dial has:
 
+- `id`: which dial this is; its position is saved under it, so you can change the title freely.
+  Leave it as it is (new dials get one by themselves)
 - `title`, `size` (pixels; the right-click size overrides it)
 - `left` / `right`: the two arcs; `min` / `max` set the range
 - `big` (optional): what the big line shows; otherwise the `left` reading
@@ -199,7 +201,9 @@ Each value can use:
 | `warn`, `danger` | Turn yellow / red at these values. If `danger` is lower than `warn`, *low* is bad (pump, fans) |
 | `invert` | Arc colours reversed: high = green |
 
-The running dials pick up changes to `dials.json` by themselves. To see every reading HWiNFO
+The running dials pick up changes to `dials.json` by themselves. If there's a mistake in the file
+(e.g. a missing comma), they keep their last good settings; Setup and `pcdials.log` say which line
+to look at. To see every reading HWiNFO
 shares, open <http://127.0.0.1:8765/data> while the dials are running.
 </details>
 

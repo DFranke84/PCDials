@@ -16,9 +16,9 @@ from pathlib import Path
 
 import autodials
 import tools
-from autodials import format_dials
+from autodials import add_ids, format_dials, positions_by_id, problem_with, read_dials
 from helper import (DIALS_FILE, HERE, POSITIONS_FILE, PORT as DIALS_PORT, Handler, Server,
-                    load_json, monitor_connected, read_hwinfo)
+                    load_json, monitor_connected, read_hwinfo, save_text)
 
 # Work in real screen pixels, like the dials do, so monitor checks agree.
 ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -73,6 +73,7 @@ def status():
     # automatic ticking, step 2: HWiNFO has exited, so apply the sensors noted in step 1
     applied = captured(tools.apply_pending) if tools.PENDING.exists() and not hwinfo else None
     readings = read_hwinfo()
+    dials, problem = read_dials()
     shared = tools.read_shared_memory() if hwinfo else None
     return {
         "applied": applied,
@@ -87,8 +88,8 @@ def status():
         "hwinfo": hwinfo,
         "sharing": len(readings),
         "dials": dials_running(),
-        "missing": tools.missing_values(readings, json.loads(DIALS_FILE.read_text(encoding="utf-8")))
-                   if readings else [],
+        "dialsProblem": problem,
+        "missing": tools.missing_values(readings, dials) if readings and dials else [],
     }
 
 
@@ -157,10 +158,13 @@ def move_to_main(all_dials=False):
     """Put dials on the main monitor: only those whose monitor is gone, or all of them.
     The dials are closed while positions.json is changed, then started again."""
     autodials.ensure_dials()
-    positions = load_json(POSITIONS_FILE, {})
+    dials, problem = read_dials()
+    if problem:
+        return {"ok": False, "message": f"dials.json can't be used: {problem}"}
+    positions = positions_by_id(load_json(POSITIONS_FILE, {}), dials)
     moved, x = [], 40
-    for dial in json.loads(DIALS_FILE.read_text(encoding="utf-8")):
-        pos = positions.setdefault(dial["title"], {})
+    for dial in dials:
+        pos = positions.setdefault(dial["id"], {})
         size = pos.get("size") or dial.get("size", 330)
         if all_dials or not monitor_connected(pos):
             pos.update(x=x, y=40)
@@ -172,7 +176,7 @@ def move_to_main(all_dials=False):
     if was_running:
         stop_dials()
         time.sleep(2)  # let the dials save and close before changing their positions
-    POSITIONS_FILE.write_text(json.dumps(positions, indent=2), encoding="utf-8")
+    save_text(POSITIONS_FILE, json.dumps(positions, indent=2))
     if was_running:
         start_dials()
     return {"ok": True, "message": "Moved to the main monitor: " + ", ".join(moved)}
@@ -205,7 +209,7 @@ def copy_sensors():
     if not readings:
         return {"ok": False, "message": "HWiNFO isn't sharing anything yet, so there's nothing to copy."}
     autodials.ensure_dials()
-    missing = tools.missing_values(readings, json.loads(DIALS_FILE.read_text(encoding="utf-8")))
+    missing = tools.missing_values(readings, read_dials()[0] or [])
     text = autodials.sensor_report(readings, missing)
     to_clipboard(text)
     return {"ok": True, "message": f"Copied {len(readings)} readings. Paste them (Ctrl+V) into a message or email."}
@@ -213,7 +217,13 @@ def copy_sensors():
 
 def save_dials(dials):
     global draft
-    DIALS_FILE.write_text(format_dials(dials), encoding="utf-8")
+    problem = problem_with(dials)
+    if problem:
+        return {"ok": False, "message": f"Not saved: {problem}."}
+    if DIALS_FILE.exists() and read_dials()[1]:
+        # the file had a mistake in it: keep it, there may be work in there worth saving
+        DIALS_FILE.replace(DIALS_FILE.with_name("dials-with-mistake.json"))
+    save_text(DIALS_FILE, format_dials(add_ids(dials)))
     draft = None
     return {"ok": True, "message": "Saved. Running dials update in a couple of seconds."}
 
@@ -232,6 +242,8 @@ ACTIONS = {
 # ---------------------------------------------------------------- web server
 
 class SetupHandler(Handler):
+    FILES = Handler.FILES | {"/setup.html"}
+
     def send_json(self, data, code=200):
         body = json.dumps(data).encode()
         self.send_response(code)
@@ -251,6 +263,8 @@ class SetupHandler(Handler):
             self.send_json(autodials.generate(read_hwinfo()))
         elif path == "/dials.json" and draft is not None and "saved" not in self.path:
             self.send_json(draft)  # live preview shows unsaved edits
+        elif path == "/dials.json":
+            self.send_json(read_dials()[0] or [])
         else:
             super().do_GET()
 

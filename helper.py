@@ -13,6 +13,7 @@ Run "python helper.py --server" to serve the data only, without opening windows.
 import ctypes
 import ctypes.wintypes
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -85,8 +86,37 @@ def dial_readings():
 
 
 class Handler(SimpleHTTPRequestHandler):
+    FILES = {"/dial.html", "/dials.json"}  # the only files it hands out
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(HERE), **kwargs)
+
+    def parse_request(self):
+        """Refuse requests made by other websites open in your browser."""
+        if not super().parse_request():
+            return False
+        if self.trusted():
+            return True
+        self.send_error(403)
+        return False
+
+    def trusted(self):
+        port = self.server.server_port
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if self.headers.get("Host") not in hosts:
+            return False  # another site's name pointed at this PC
+        origin = self.headers.get("Origin")  # browsers send it with every POST
+        if origin is not None and origin not in {f"http://{h}" for h in hosts}:
+            return False
+        # Clicking a link to /data (e.g. in the README) is fine; loading it inside a page isn't.
+        return (self.headers.get("Sec-Fetch-Site") != "cross-site"
+                or (self.command == "GET" and self.headers.get("Sec-Fetch-Dest") == "document"))
+
+    def send_head(self):
+        if self.path.split("?")[0] not in self.FILES:
+            self.send_error(404)
+            return None
+        return super().send_head()
 
     def do_GET(self):
         if self.path.split("?")[0] == "/data":
@@ -97,6 +127,13 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(body)
         elif self.path == "/events":
             self.stream()
+        elif self.path.split("?")[0] == "/dials.json" and DIALS_APP:
+            # the dials in use: still the last good ones if the file has a mistake in it
+            body = json.dumps(DIALS_APP._dials).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
         else:
             super().do_GET()
 
@@ -155,21 +192,36 @@ def load_json(path, default):
         return default
 
 
+def save_text(path, text):
+    """Write a file in one step, so nothing ever sees (or is left with) half a file."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for attempt in range(10):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:  # another program is reading it at this moment
+            if attempt == 9:
+                raise
+            time.sleep(0.1)
+
+
 class Api:
     """Functions the dial pages can call (right-click menu)."""
 
     def __init__(self, dials):
+        from autodials import positions_by_id
         self._dials = dials
         self._windows = []
         self._hidden = set()  # dial windows hidden because their monitor is off
         self._dragging = set()  # dials being dragged right now
         self._tray = None  # the system tray icon
-        self._positions = load_json(POSITIONS_FILE, {})
-        self._dirty = False
+        saved = load_json(POSITIONS_FILE, {})
+        self._positions = positions_by_id(saved, dials)
+        self._dirty = self._positions != saved  # save right away if any moved to an ID
         self.restart_requested = False
 
     def _pos(self, i):
-        return self._positions.setdefault(self._dials[i]["title"], {})
+        return self._positions.setdefault(self._dials[i]["id"], {})
 
     def _save_soon(self):
         self._dirty = True
@@ -177,7 +229,7 @@ class Api:
     def _save(self):
         if self._dirty:
             self._dirty = False
-            POSITIONS_FILE.write_text(json.dumps(self._positions, indent=2), encoding="utf-8")
+            save_text(POSITIONS_FILE, json.dumps(self._positions, indent=2))
 
     def _save_loop(self):
         while True:
@@ -440,31 +492,64 @@ def tray_icon(api, window):
     window.native.Invoke(Action(create))
 
 
-def watch_dials_file(api, count):
-    """Pick up changes to dials.json (from the setup app or by hand) automatically."""
-    last = DIALS_FILE.stat().st_mtime
+def load_dials():
+    """The dials in dials.json, or None (and a note in the log) if there's a mistake in it."""
+    from autodials import format_dials, read_dials
+    dials, problem = read_dials()
+    if problem:
+        note("dials.json can't be used:", problem)
+        return None
+    if dials != load_json(DIALS_FILE, None):  # new dials got their ID: keep it in the file
+        save_text(DIALS_FILE, format_dials(dials))
+    return dials
+
+
+def file_time():
+    try:
+        return DIALS_FILE.stat().st_mtime
+    except OSError:
+        return None
+
+
+def watch_dials_file(api, last):
+    """Pick up changes to dials.json (from the setup app or by hand) automatically. If it has
+    a mistake in it, the dials stay as they are until it's fixed."""
     while True:
         time.sleep(2)
-        try:
-            now = DIALS_FILE.stat().st_mtime
-        except OSError:
+        now = file_time()
+        if now is None or now == last:
             continue
-        if now != last:
-            last = now
-            if len(load_json(DIALS_FILE, [])) != count:
-                api.restart()  # dials added or removed: reopen the windows
-                return
-            api.reload_all()
+        last = now
+        try:
+            dials = load_dials()
+        except OSError as e:
+            note("Couldn't update dials.json:", repr(e))
+            continue
+        if dials is None:
+            note("The dials keep their last good settings until it's fixed.")
+            continue
+        last = file_time()  # it may just have been saved again, with new IDs
+        if [d["id"] for d in dials] != [d["id"] for d in api._dials]:
+            api.restart()  # dials added, removed or reordered: reopen the windows
+            return
+        api._dials = dials
+        api.reload_all()
 
 
 def run_windows():
     import webview
-    from autodials import ensure_dials
+    from autodials import EXAMPLE_FILE, add_ids, ensure_dials, generate
 
     made = ensure_dials()  # first run on this PC: create dials.json
     if made:
         note("Created dials.json:", "for this PC's hardware" if made == "created" else "from the example")
-    dials = load_json(DIALS_FILE, [])
+    file_seen = file_time()
+    dials = load_dials()
+    if dials is None:
+        note("Showing standard dials until it's fixed; your file isn't changed.")
+        dials = generate(read_hwinfo()) or add_ids(load_json(EXAMPLE_FILE, []))
+    else:
+        file_seen = file_time()  # it may just have been saved again, with new IDs
     global DIALS_APP
     api = DIALS_APP = Api(dials)
     for i, dial in enumerate(dials):
@@ -495,7 +580,7 @@ def run_windows():
     except (ImportError, AttributeError) as e:
         note("Couldn't switch off request tracking; memory use may grow:", repr(e))
     threading.Thread(target=api._save_loop, daemon=True).start()
-    threading.Thread(target=watch_dials_file, args=(api, len(dials)), daemon=True).start()
+    threading.Thread(target=watch_dials_file, args=(api, file_seen), daemon=True).start()
     threading.Thread(target=watch_monitors, args=(api,), daemon=True).start()
     threading.Thread(target=watch_hwinfo, daemon=True).start()
     webview.start()

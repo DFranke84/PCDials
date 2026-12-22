@@ -1,5 +1,6 @@
 [
   {
+    "id": "fps",
     "title": "FPS",
     "size": 300,
     "showApp": true,
@@ -13,6 +14,7 @@
     ]
   },
   {
+    "id": "board",
     "title": "PRIME Z790-A",
     "size": 330,
     "big": {"label": "Physical Memory Used", "unit": " GB", "scale": 0.0009765625, "min": 0, "max": 31.7, "decimals": 1, "showPercent": true, "warn": 27, "danger": 30},
@@ -30,6 +32,7 @@
     ]
   },
   {
+    "id": "cpu",
     "title": "Core i9-12900K",
     "size": 330,
     "left": {"label": "Total CPU Utility", "unit": "%", "min": 0, "max": 100, "decimals": 1},
@@ -44,6 +47,7 @@
     ]
   },
   {
+    "id": "gpu",
     "title": "RTX 3060",
     "size": 330,
     "big": {"label": "GPU Memory Allocated", "unit": " GB", "scale": 0.0009765625, "min": 0, "max": 12, "decimals": 1, "showPercent": true, "warn": 10.8, "danger": 11.5},

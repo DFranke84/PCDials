@@ -106,6 +106,10 @@
         (for example the example dials that come with PCDials).</div>
       <button class="btn primary" id="mismatch-fix">Create dials for this PC</button>
     </div>
+    <div class="banner" id="dials-problem" hidden>
+      <div><b>There's a mistake in dials.json.</b> <span id="dials-problem-detail"></span>
+        Running dials keep their last good settings until it's fixed.</div>
+    </div>
     <div class="status" id="status">Checking…</div>
     <h2>HWiNFO settings backups</h2>
     <p class="missing">Saves HWiNFO's settings (shared sensors, names, options) with today's date and your
@@ -252,6 +256,11 @@ async function refreshStatus() {
                 act("delete_backup", { folder: b.folder });
             })))))
       : h("p", { className: "missing" }, "No backups yet."));
+
+  // dials.json was edited by hand and can't be read; once it's fixed, load it into the editor
+  if (!s.dialsProblem && !$("#dials-problem").hidden) loadDials();
+  $("#dials-problem").hidden = !s.dialsProblem;
+  $("#dials-problem-detail").textContent = s.dialsProblem ? `(${s.dialsProblem})` : "";
 
   // Several values missing usually means the dials were made on another PC.
   // (One missing value is more often a single sensor that isn't ticked.)
@@ -457,7 +466,7 @@ function renderForm() {
 }
 
 $("#add-dial").onclick = () => {
-  dials.push({ title: "New dial", size: 330,
+  dials.push({ id: "dial-" + Date.now().toString(36), title: "New dial", size: 330,
                left: { label: "", min: 0, max: 100 }, right: { label: "", min: 0, max: 100 }, rows: [] });
   current = dials.length - 1; renderList(); renderForm(); changed();
 };

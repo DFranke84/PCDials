@@ -19,7 +19,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from helper import DIALS_FILE, read_hwinfo
+from helper import read_hwinfo
 
 HERE = Path(__file__).parent
 HIDDEN = subprocess.CREATE_NO_WINDOW  # background commands: no console window flashing up
@@ -69,9 +69,13 @@ def check():
         print("  - Sensors > Settings > HWiNFO Gadget tab > tick 'Enable reporting to Gadget'.")
         return 1
 
-    from autodials import ensure_dials
+    from autodials import ensure_dials, read_dials
     ensure_dials()
-    missing = missing_values(readings, json.loads(DIALS_FILE.read_text(encoding="utf-8")))
+    dials, problem = read_dials()
+    if problem:
+        print(f"dials.json can't be used: {problem}")
+        return 1
+    missing = missing_values(readings, dials)
     for m in missing:
         src = f' (source "{m["source"]}")' if m["source"] else ""
         print(f'{m["dial"]} / {m["where"]}: "{m["label"]}"{src} not found')
